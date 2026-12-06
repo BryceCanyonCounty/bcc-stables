@@ -1,5 +1,5 @@
 ---------------------------------- ITALIAN -------------------------------------------
-Locales["it_lang"] = {
+Locales["it"] = {
     shopPrompt = "Open Stable",
     callPrompt = "Call Horse",
     returnPrompt = "Return Horse",

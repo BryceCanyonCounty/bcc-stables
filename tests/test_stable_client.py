@@ -9,7 +9,7 @@ class StableClientTest(unittest.TestCase):
     def setUp(self):
         self.lua=LuaRuntime(unpack_returned_tuples=True)
         self.lua.execute('''
-            Config={commerce={purchasesEnabled=false}};Stables={Client={},Horse={},Preview={}}; Locales={en_lang={shopPrompt='Open Stable'},fr_lang={shopPrompt='Écurie'}}
+            Config={commerce={purchasesEnabled=false}};Stables={Client={},Horse={},Preview={}}; Locales={en_us={shopPrompt='Open Stable'},fr_fr={shopPrompt='Écurie'}}
             lang='en_us'; dictionaries={}; events={}; threads={}; pages={}; callbacks={}; labels={}; calls={}; specs={}
             nextId=0; previews=0; clears=0; horseCalls=0; destroyed=0; closeDuringPreview=false
             CreateThread=function(fn) threads[#threads+1]=fn end
@@ -119,7 +119,7 @@ class StableClientTest(unittest.TestCase):
             end
         ''')
         for path in ['config/tack/catalog.lua','config/tack/categories/saddles.lua','config/tack/categories/saddlecloths.lua','config/tack/categories/stirrups.lua','config/tack/categories/saddle_horns.lua','config/tack/categories/saddle_bags.lua','config/tack/categories/bedrolls.lua','config/tack/categories/bridles.lua','config/tack/categories/holsters.lua','config/tack/categories/horseshoes.lua','config/tack/categories/masks.lua','config/tack/categories/manes.lua','config/tack/categories/tails.lua','config/tack/categories/mustaches.lua','shared/tack.lua',
-                     'client/core/locale.lua','client/ui/stable.lua']:
+                     'translations/en_us.lua','client/core/locale.lua','client/ui/stable.lua']:
             self.lua.execute((ROOT/path).read_text(encoding='utf-8'))
 
     def open(self):

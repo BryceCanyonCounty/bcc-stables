@@ -1876,7 +1876,7 @@ runtime source; the manifest controls which modules run. Do not copy .git/tests/
 | `C:\coding\bcc-feather-scripts\bcc-stables\fxmanifest.lua` | `<resources>/bcc-stables/fxmanifest.lua` |
 | `C:\coding\bcc-feather-scripts\bcc-stables\config\` | `<resources>/bcc-stables/config/` |
 | `C:\coding\bcc-feather-scripts\bcc-stables\shared\` | `<resources>/bcc-stables/shared/` |
-| `C:\coding\bcc-feather-scripts\bcc-stables\locales\` | `<resources>/bcc-stables/locales/` |
+| `C:\coding\bcc-feather-scripts\bcc-stables\translations\` | `<resources>/bcc-stables/translations/` |
 | `C:\coding\bcc-feather-scripts\bcc-stables\client\` | `<resources>/bcc-stables/client/` |
 | `C:\coding\bcc-feather-scripts\bcc-stables\server\` | `<resources>/bcc-stables/server/` |
 

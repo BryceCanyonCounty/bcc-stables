@@ -1,5 +1,5 @@
 ---------------------------------- POLISH -------------------------------------------
-Locales["pl_lang"] = {
+Locales["pl"] = {
     shopPrompt = "Otwórz stajnię",
     callPrompt = "Przywołaj konia",
     returnPrompt = "Odeślij konia",

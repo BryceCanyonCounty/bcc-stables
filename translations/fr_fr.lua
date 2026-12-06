@@ -1,5 +1,5 @@
 ---------------------------------- French -------------------------------------------
-Locales["fr_lang"] = {
+Locales["fr_fr"] = {
     shopPrompt = "Ouvrir l'écurie",
     callPrompt = "Appeler le cheval",
     returnPrompt = "Renvoyer le cheval",

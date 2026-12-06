@@ -1,5 +1,5 @@
 ---------------------------------- Romanian -------------------------------------------
-Locales["ro_lang"] = {
+Locales["ro"] = {
     shopPrompt = "Deschide Grajdul",
     callPrompt = "Cheama Calul",
     returnPrompt = "Adu calul la Grajd",

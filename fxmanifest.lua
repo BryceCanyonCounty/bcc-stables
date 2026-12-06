@@ -28,13 +28,7 @@ shared_scripts {
     'config/tack/categories/mustaches.lua',
     'shared/tack.lua',
     'shared/locale.lua',
-    'locales/en.lua',
-    'locales/fr.lua',
-    'locales/it.lua',
-    'locales/pl.lua',
-    'locales/pt.lua',
-    'locales/ro.lua',
-    'locales/th.lua'
+    'translations/*.lua'
 }
 
 client_scripts {
