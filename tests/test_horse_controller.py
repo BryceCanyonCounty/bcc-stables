@@ -263,7 +263,7 @@ class HorseControllerTest(unittest.TestCase):
         self.reload()
         self.assertTrue(self.controller.Start()['ok'])
         self.assertEqual(self.case.scalar('SELECT state FROM fs_call_leases'), 'released')
-        self.assertEqual(self.case.scalar('SELECT COUNT(*) FROM fs_call_recoveries'), 1)
+        self.assertEqual(self.case.scalar('SELECT COUNT(recovered_epoch) FROM fs_call_leases'), 1)
         self.assertEqual(self.lua.globals().deleteCount, 0)
 
     def test_timeout_retains_unobserved_submission(self):

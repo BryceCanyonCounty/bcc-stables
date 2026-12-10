@@ -60,13 +60,13 @@ Config = {
 
     commerce = {
         -- Enable public paid horse checkout after Economy/Assets access is configured.
-        purchasesEnabled = false,
+        purchasesEnabled = true,
     },
 
     bonding = {
-        enabled = false,            -- Install database/feather_bonding.sql. Uninitialized horses start at zero XP.
+        enabled = true,            -- Uninitialized horses start at zero XP.
         showXpMessage = true,
-        statRewardsEnabled = false, -- Install database/feather_progression.sql before enabling.
+        statRewardsEnabled = true,
         xpPerLevel = 1000,
         maxStatBonus = 2,           -- Earned ranks per stat; native ranks never exceed 9.
         showLevelUpMessage = true,
@@ -80,7 +80,7 @@ Config = {
     },
 
     training = {
-        enabled = false, -- Install database/feather_training.sql; saved bonding required.
+        enabled = true, -- Requires saved bonding and Economy transfers.
         price = 3500,    -- Minor units: $35.00, charged only for a completed course.
         currency = 'dollars',
         dailyHorseXpLimit = 1000, -- All professional course rewards per horse, UTC day.
@@ -93,7 +93,7 @@ Config = {
     },
 
     worldCare = {
-        enabled = false, -- Requires saved bonding and database/feather_world_care.sql.
+        enabled = true, -- Requires saved bonding.
         drinkXp = 5,     -- Only a completed drink that restores cores; shares the care XP cooldown.
         actions = {
             drink = { minimumXp = 50, health = 20, stamina = 20, seconds = 15 },
@@ -104,10 +104,10 @@ Config = {
     },
 
     tack = {
-        enabled = false,        -- Install database/feather_tack.sql and configure Inventory collections.
-        resaleEnabled = false,  -- Enable after scoped Economy payout authorization is configured.
+        enabled = true,        -- Requires Inventory collections.
+        resaleEnabled = true,  -- Enable after scoped Economy payout authorization is configured.
         resalePercent = 50,     -- Original paid price, reduced by current piece condition.
-        tradingEnabled = false, -- Free/paid nearby trades; install feather_tack.sql and Economy scopes first.
+        tradingEnabled = true, -- Free/paid nearby trades require scoped Economy authorization.
     },
 
     saddlebags = {
@@ -117,7 +117,7 @@ Config = {
     },
 
     feeding = {
-        enabled = false, -- Requires Inventory's stables.care.v1 food allowlist.
+        enabled = true, -- Requires Inventory's stables.care.v1 food allowlist.
         -- Saved core points restored by using that food from Inventory.
         foods = {
             consumable_haycube = { health = 20, stamina = 20 },
@@ -127,7 +127,7 @@ Config = {
     },
 
     brushing = {
-        enabled = false,
+        enabled = true,
         health = 10,
         stamina = 10,
     },
@@ -190,7 +190,7 @@ Config = {
     -----------------------------------------------------
 
     death = {
-        enabled = false,         -- Recoverable injuries and Inventory revivers.
+        enabled = true,         -- Recoverable injuries and Inventory revivers.
         reviveHealth = 25,       -- Saved core benefit; never a free full refill.
         reviveStamina = 25,
         writheEnabled = true,    -- Down horses before death so they can be revived.
@@ -201,8 +201,8 @@ Config = {
     -----------------------------------------------------
 
     sales = {
-        tradingEnabled = false, -- Nearby free/paid horse offers, optional equipped tack and bag contents.
-        enabled = false,        -- Requires database/feather_horse_sales.sql and scoped Economy Issue permission.
+        tradingEnabled = true, -- Nearby free/paid horse offers, optional equipped tack and bag contents.
+        enabled = true,        -- Requires scoped Economy Issue permission.
         -- Percentage of the catalog price returned when selling a purchased horse.
         purchasedHorsePriceMultiplier = 0.70,
     },

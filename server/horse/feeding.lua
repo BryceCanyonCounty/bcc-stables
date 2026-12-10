@@ -149,7 +149,7 @@ function P.Capture(session,r,observation,authorize,horse)
             return F.Ok({condition=horse.condition,deferred=true}) -- Preserve the pending receipt's before/after evidence.
         end
         local row=tx.one([[SELECT c.*,h.owner_character_id,h.biological_state,h.availability,s.generation_id,
-            (SELECT MAX(e.condition_revision) FROM fs_care_effects e WHERE e.horse_id=c.horse_id) AS last_care_revision
+            (SELECT MAX(e.condition_revision) FROM fs_care_operations e WHERE e.horse_id=c.horse_id) AS last_care_revision
             FROM fs_horse_condition c INNER JOIN fs_horses h ON h.horse_id=c.horse_id
             LEFT JOIN fs_call_slots s ON s.character_id=h.owner_character_id WHERE c.horse_id=? FOR UPDATE]],r.horse.horseId)
         if not row or row.owner_character_id~=session.characterId or (row.biological_state~='alive' and row.biological_state~='downed')
@@ -191,7 +191,7 @@ function P.WorldBenefit(session,r,observation,effect,authorize)
         local row=tx.one('SELECT owner_character_id,biological_state,availability FROM fs_horses WHERE horse_id=? FOR UPDATE',r.horse.horseId)
         local slot=tx.one('SELECT generation_id FROM fs_call_slots WHERE character_id=? FOR UPDATE',session.characterId)
         if not row or row.owner_character_id~=session.characterId or row.biological_state~='alive' or row.availability~='active'
-            or not slot or slot.generation_id~=r.id or tx.one("SELECT operation_id FROM fs_care_slots WHERE horse_id=? FOR UPDATE",r.horse.horseId) then return bad('care_stale') end
+            or not slot or slot.generation_id~=r.id or tx.one("SELECT operation_id FROM fs_care_operations WHERE horse_id=? AND state='prepared' LIMIT 1 FOR UPDATE",r.horse.horseId) then return bad('care_stale') end
         local c={healthCore=health,staminaCore=stamina,revision=before.revision+1,policyRevision=1}
         if tx.exec('UPDATE fs_horse_condition SET health_core=?,stamina_core=?,revision=revision+1 WHERE horse_id=? AND revision=?',
             health,stamina,r.horse.horseId,before.revision)~=1 then return bad('care_stale') end
@@ -255,9 +255,6 @@ local function reserve(session,r,item,c)
         if tx.one("SELECT operation_id FROM fs_care_operations WHERE character_id=? AND state NOT IN ('applied','cancelled') LIMIT 1 FOR UPDATE",q.characterId) then return bad() end
         assert(tx.exec("INSERT INTO fs_care_operations (operation_id,horse_id,character_id,fingerprint,record_json,state,revision) VALUES (?,?,?,?,?,'prepared',0)",
             q.id,q.horseId,q.characterId,action..'.v1:'..q.id,json.encode(q))==1)
-        assert(tx.exec('INSERT INTO fs_care_slots (horse_id,operation_id) VALUES (?,?)',q.horseId,q.id)==1)
-        assert(tx.exec([[INSERT INTO fs_care_targets (operation_id,generation_id,observer_id,network_id,source_id,session_id)
-            VALUES (?,?,?,?,?,?)]],q.id,r.id,r.observerId,r.netId,session.source,session.sessionId)==1)
         if not eligible(session,r,action) then return bad('care_ineligible') end
         return F.Ok(q)
     end)
@@ -296,7 +293,7 @@ function P.Settle(id,consume)
     local settled=transaction(q.characterId,function(tx)
         local current=read(id,tx);if not current then return bad() end
         if current.state=='applied' or current.state=='cancelled' then return F.Ok(view(current)) end
-        local slot=tx.one('SELECT operation_id FROM fs_care_slots WHERE horse_id=? FOR UPDATE',q.horseId)
+        local slot=tx.one("SELECT operation_id FROM fs_care_operations WHERE horse_id=? AND state='prepared' LIMIT 1 FOR UPDATE",q.horseId)
         if not slot or slot.operation_id~=id then return bad() end
         local state=v.state~='cancelled' and 'applied' or 'cancelled'
         if state=='applied' then
@@ -309,15 +306,13 @@ function P.Settle(id,consume)
             assert(tx.exec([[UPDATE fs_horse_condition SET health_core=?,stamina_core=?,revision=? WHERE horse_id=?
                 AND revision=? AND health_core=? AND stamina_core=? AND policy_revision=?]],c.healthCore,c.staminaCore,c.revision,
                 q.horseId,q.before.revision,q.before.healthCore,q.before.staminaCore,q.before.policyRevision)==1)
-            assert(tx.exec('INSERT INTO fs_care_effects (operation_id,horse_id,condition_revision) VALUES (?,?,?)',id,q.horseId,c.revision)==1)
             if q.bondingReward and q.bondingReward>0 then
                 if not Stables.Bonding then return bad('bonding_unavailable') end
                 local xp=Stables.Bonding.Care(tx,q);if not xp.ok then return xp end;q.bonding=xp.value
             end
         end
         q.state,q.receipt=state,v
-        assert(tx.exec('UPDATE fs_care_operations SET state=?,record_json=?,revision=1 WHERE operation_id=? AND state=\'prepared\'',state,json.encode(q),id)==1)
-        assert(tx.exec('DELETE FROM fs_care_slots WHERE horse_id=? AND operation_id=?',q.horseId,id)==1)
+        assert(tx.exec('UPDATE fs_care_operations SET state=?,record_json=?,condition_revision=?,revision=1 WHERE operation_id=? AND state=\'prepared\'',state,json.encode(q),state=='applied' and q.after.revision or nil,id)==1)
         return F.Ok(view(q))
     end)
     if settled.ok and settled.value.bonding and Stables.Bonding then Stables.Bonding.Changed(q.horseId) end

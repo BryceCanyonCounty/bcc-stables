@@ -5,18 +5,8 @@ import unittest
 from lupa.lua54 import LuaRuntime
 from test_feather_boundary import ROOT
 
-LEDGER = {
-    '001_purchase_foundation':'9472f124', '002_asset_registration':'1c0b2c99',
-    '003_call_generations':'34c7cb42', '004_call_bindings':'7b75a419',
-    '005_call_process_epochs':'568acc4d', '006_call_recoveries':'b50d161a',
-    '007_horse_runtime_projection':'f07263eb', '008_call_horse_state_index':'cc1af751',
-    '009_horse_care_foundation':'185c1b14', '010_active_care_targets':'00e0cc8f',
-    '011_care_projection_dispatches':'d793ddb4',
-}
-
-
 class BootTest(unittest.TestCase):
-    def boot(self, corrupt=False, missing=False):
+    def boot(self, database_failure=False, mysql_ready=True):
         lua=LuaRuntime(unpack_returned_tuples=True)
         lua.execute('''
             Stables={}; public={}; handlers={}; installed=false
@@ -32,35 +22,28 @@ class BootTest(unittest.TestCase):
                 ['feather-assets']={AwaitReady=function() return {ok=true,value={state='ready'}} end,
                     GetCapabilities=function() return {ok=true,value={contract=1,state='ready'}} end}
             },{__call=function(_,name,fn) public[name]=fn end})
-            DB={awaitReady=function() return true end,query=function(sql)
-                assert(sql=='SELECT id,checksum,state FROM fs_schema_migrations')
-                return ledger
-            end}
+            DB={awaitReady=function() return mysqlReady end}
         ''')
-        ledger=[{'id':key,'checksum':'fnv1a32:'+value,'state':'applied'} for key,value in LEDGER.items()]
-        if corrupt:
-            ledger[-1]['checksum']='edited'
-        if missing:
-            ledger.pop()
-        lua.globals().ledger=lua.table_from(ledger,recursive=True)
         lua.execute((ROOT/'server/core/feather.lua').read_text(encoding='utf-8-sig'))
-        lua.execute("Stables.HorseController={Install=function() installed=true; return {ok=true,value=true} end}")
+        lua.execute("Stables.Database={Start=function() if databaseFailure then return {ok=false,code='database_install_failed',message='Fixture refusal'} end; return {ok=true} end}; Stables.HorseController={Install=function() installed=true; return {ok=true,value=true} end}")
+        lua.globals().databaseFailure=database_failure
+        lua.globals().mysqlReady=mysql_ready
         lua.execute((ROOT/'server/core/boot.lua').read_text(encoding='utf-8-sig'))
         lua.globals().boot()
         return lua
 
-    def test_existing_schema_starts_without_migrations(self):
+    def test_installer_success_enables_runtime(self):
         lua=self.boot()
         self.assertTrue(lua.globals().installed)
         self.assertEqual(lua.globals().public.GetHealth()['value']['state'],'ready')
 
-    def test_mismatched_ledger_refuses_runtime_without_writes(self):
-        lua=self.boot(corrupt=True)
+    def test_installer_failure_refuses_runtime(self):
+        lua=self.boot(database_failure=True)
         self.assertFalse(lua.globals().installed)
-        self.assertEqual(lua.globals().public.GetHealth()['value']['code'],'schema_incompatible')
+        self.assertEqual(lua.globals().public.GetHealth()['value']['code'],'database_install_failed')
 
-    def test_incomplete_schema_refuses_runtime(self):
-        lua=self.boot(missing=True)
+    def test_mysql_not_ready_refuses_runtime(self):
+        lua=self.boot(mysql_ready=False)
         self.assertFalse(lua.globals().installed)
 
     def test_manifest_files_exist_and_compile(self):
@@ -74,8 +57,10 @@ class BootTest(unittest.TestCase):
                 if path.startswith('@'):
                     continue
                 with self.subTest(path=path):
-                    self.assertTrue((ROOT/path).is_file())
-                    lua.compile((ROOT/path).read_text(encoding='utf-8-sig'),name=path)
+                    matches=list(ROOT.glob(path))
+                    self.assertTrue(matches)
+                    for file in matches:
+                        lua.compile(file.read_text(encoding='utf-8-sig'),name=str(file))
 
     def test_manifest_initializes_tack_helpers_before_ui(self):
         manifest=(ROOT/'fxmanifest.lua').read_text(encoding='utf-8-sig')

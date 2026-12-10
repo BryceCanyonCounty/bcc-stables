@@ -503,3 +503,47 @@ updates the existing XP/rank snapshot in the terminal transaction. An unfinished
 course has no payment obligation. A completed obligation survives restart and
 blocks call/stable admission until resolved. No second XP pool or native core
 refill is introduced. Player-trainer job/consent/payment flows remain deferred.
+
+### Current database boundary (2026-12-09)
+
+The alpha clean-install database layout supersedes schema-11/manual SQL startup.
+One server/database.lua owns all 15 Stables CREATE statements and the 20 catalog
+definitions. Boot waits for providers and runs it before gameplay installation.
+Inventory owns definition writes through scoped EnsureItemDefinitions; Stables
+never queries/writes core catalog tables. CREATE IF NOT EXISTS and insert-only
+catalog installation allow repeated startup without replacing player data.
+There is no backward-conversion path, migration ledger or automatic table drop.
+
+### Persistence consolidation (2026-12-09)
+
+Supersedes the initial 25-table installer proposal above: current clean-install
+schema has 15 tables. Simulator binding, process epoch and recovery evidence now
+live directly on fs_call_leases. fs_call_slots remains the unique active horse /
+character constraint. Call reads use two rows rather than four; the complete
+reserve/bind/cleanup/release path now performs eight writes instead of fourteen.
+Call identity/epoch checks, revision CAS, disappearance proof, same-process
+recovery refusal and durable terminal replay behavior remain enforced.
+
+fs_care_operations now holds the applied condition revision as part of the same
+terminal update as the receipt. A generated pending_horse_id unique index fences
+parallel unfinished care; UNIQUE(horse_id,condition_revision) fences duplicate
+benefits. Inventory remains the item-use authority. Pending care still blocks
+new calls/trades; already-consumed benefits recover once even after cleanup.
+The care reservation uses one write instead of three; settlement uses two writes
+(condition and terminal receipt), excluding optional injury/XP mutations.
+
+Removed ten tables: fs_call_bindings, fs_call_process_epochs, fs_call_recoveries,
+fs_horse_runtime_events, fs_horse_history, fs_outbox, fs_care_slots, fs_care_effects,
+fs_care_targets and fs_care_dispatches. The history/outbox/runtime event records
+had no active reader/dispatcher; care native delivery already uses exact live
+identity and absolute saved values rather than the obsolete dispatch tables.
+Separate purchase/registration, tack settlement, horse settlement and training
+receipts remain because they have different financial/provider recovery flows.
+No compatibility views, migration/adoption code or table drops are introduced.
+
+Verification includes actual schema/index creation under SQLite syntax
+translation, generated pending-care uniqueness and applied-revision uniqueness,
+purchase + call/release replay on that schema, rollback/lost acknowledgements,
+restart recovery, native migration and care/injury/training regressions. This
+validates SQL composition and invariants, not MariaDB locking/native execution.
+Live fresh-install, repeat-start and baseline gameplay acceptance remain pending.

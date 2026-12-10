@@ -119,7 +119,7 @@ class ProgressionBindTest(unittest.TestCase):
         self.assertEqual(result.value.bonding.training.base.health,1)
         self.assertEqual(self.h.scalar('SELECT COUNT(*) FROM fs_horse_bonding'),1)
     def test_failed_binding_rolls_back_stat_initialization_with_projection(self):
-        self.h.db.execute("CREATE TRIGGER refuse_binding BEFORE INSERT ON fs_call_bindings BEGIN SELECT RAISE(ABORT,'injected'); END;")
+        self.h.db.execute("CREATE TRIGGER refuse_binding BEFORE UPDATE OF observer_id ON fs_call_leases BEGIN SELECT RAISE(ABORT,'injected'); END;")
         self.h.db.commit()
         self.assertFalse(self.bind().ok)
         self.assertEqual(self.h.scalar('SELECT COUNT(*) FROM fs_horse_bonding'),0)

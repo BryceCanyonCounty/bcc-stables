@@ -96,7 +96,8 @@ class ClientHorseTest(unittest.TestCase):
     def setUp(self):
         self.lua=LuaRuntime(unpack_returned_tuples=True)
         self.lua.execute(CLIENT)
-        for path in ('config/settings.lua','client/core/feather.lua','client/horse/controller.lua'):
+        self.lua.execute("exports['feather-core'].RegisterLocale=function() end")
+        for path in ('config/settings.lua','shared/locale.lua','translations/en_us.lua','client/core/feather.lua','client/core/locale.lua','client/horse/controller.lua'):
             self.lua.execute((ROOT/path).read_text(encoding='utf-8-sig'))
 
     def test_ready_rideable_and_condition_restored(self):

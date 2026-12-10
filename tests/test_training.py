@@ -10,7 +10,7 @@ class TrainingTest(unittest.TestCase):
         self.db.executescript('''CREATE TABLE fs_training_sessions(operation_id TEXT PRIMARY KEY,character_id TEXT,horse_id TEXT,
             state TEXT,training_day TEXT,earned_xp INTEGER DEFAULT 0,payment_transaction_id TEXT,record_json TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-            CREATE TABLE fs_care_slots(horse_id TEXT PRIMARY KEY,operation_id TEXT);''')
+            ALTER TABLE fs_care_operations ADD COLUMN horse_id TEXT;''')
         self.lua.execute('''
             vector3=function(x,y,z) return {x=x,y=y,z=z} end
             vector4=function(x,y,z,w) return {x=x,y=y,z=z,w=w} end

@@ -17,8 +17,6 @@ CREATE TABLE fs_horses(horse_id TEXT PRIMARY KEY,owner_character_id TEXT,origin_
  catalog_revision INTEGER,biological_state TEXT DEFAULT 'alive',availability TEXT DEFAULT 'stored',revision INTEGER DEFAULT 0);
 CREATE TABLE fs_asset_registrations(operation_id TEXT PRIMARY KEY,character_id TEXT,horse_id TEXT UNIQUE,request_id TEXT UNIQUE,model_key TEXT,
  fingerprint TEXT,request_json TEXT,state TEXT DEFAULT 'prepared',asset_id TEXT UNIQUE,asset_revision INTEGER,revision INTEGER DEFAULT 0);
-CREATE TABLE fs_horse_history(event_id TEXT PRIMARY KEY,horse_id TEXT,operation_id TEXT,event_kind TEXT,facts_json TEXT,UNIQUE(operation_id,event_kind));
-CREATE TABLE fs_outbox(event_id TEXT PRIMARY KEY,operation_id TEXT,event_name TEXT,payload_json TEXT,UNIQUE(operation_id,event_name));
 CREATE TABLE fs_call_slots(character_id TEXT PRIMARY KEY,generation_id TEXT);
 CREATE TABLE fs_care_operations(operation_id TEXT PRIMARY KEY,character_id TEXT,state TEXT);
 CREATE TABLE fs_horse_condition(horse_id TEXT PRIMARY KEY,health_core INTEGER,stamina_core INTEGER,policy_revision INTEGER,revision INTEGER);
@@ -92,7 +90,7 @@ class CheckoutTest(unittest.TestCase):
         return self.table(dict(row)) if row else None
     def query(self,sql,*args): return self.table([dict(r) for r in self.db.execute(self.sql(sql),args).fetchall()])
     def execute(self,sql,*args):
-        if self.fail_history and 'INSERT INTO fs_horse_history' in sql: raise RuntimeError('injected failure')
+        if self.fail_history and 'INSERT INTO fs_horse_condition' in sql: raise RuntimeError('injected failure')
         result=self.db.execute(self.sql(sql),args).rowcount
         if not self.inside:self.db.commit()
         return result
@@ -121,7 +119,7 @@ class CheckoutTest(unittest.TestCase):
         self.assertTrue(r['ok']);self.assertEqual(r['value']['state'],'fulfilled')
         self.assertTrue(self.confirm(q)['ok'])
         self.assertEqual(self.lua.globals().charges,1);self.assertEqual(self.lua.globals().registrations,1)
-        for table in ['fs_horses','fs_asset_registrations','fs_horse_history','fs_outbox','fs_horse_condition']:self.assertEqual(self.count(table),1)
+        for table in ['fs_horses','fs_asset_registrations','fs_horse_condition']:self.assertEqual(self.count(table),1)
         self.assertEqual(self.db.execute('SELECT selected_horse_id FROM fs_character_stables').fetchone()[0],q['horseId'])
         self.assertEqual(self.lua.globals().assets[q['horseId']]['metadata']['gender'],'female')
         owned=self.lua.globals().Stables.OwnedRepository.ReadSelected(self.lua.globals().session)
@@ -166,7 +164,7 @@ class CheckoutTest(unittest.TestCase):
     def test_atomic_projection_failure_and_lost_commit_reply(self):
         q=self.quote()['value'];self.fail_history=True
         self.assertEqual(self.confirm(q)['code'],'purchase_pending')
-        self.assertEqual(self.count('fs_horses'),0);self.assertEqual(self.count('fs_horse_history'),0)
+        self.assertEqual(self.count('fs_horses'),0)
         self.fail_history=False;self.lost_commit=True
         self.assertEqual(self.confirm(q)['code'],'purchase_pending')
         self.assertTrue(self.confirm(q)['ok']);self.assertEqual(self.count('fs_horses'),1)

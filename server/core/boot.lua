@@ -1,19 +1,6 @@
--- Consume the existing Feather schema; never run the VORP baseline SQL here.
+-- Install the Feather schema before enabling gameplay.
 local F=Stables.Feather
-local health={state='starting',schemaVersion=11,features={call=false,whistle=false,care=false,commerce=false,menus=false}}
-local checksums={
-    ['001_purchase_foundation']='fnv1a32:9472f124',
-    ['002_asset_registration']='fnv1a32:1c0b2c99',
-    ['003_call_generations']='fnv1a32:34c7cb42',
-    ['004_call_bindings']='fnv1a32:7b75a419',
-    ['005_call_process_epochs']='fnv1a32:568acc4d',
-    ['006_call_recoveries']='fnv1a32:b50d161a',
-    ['007_horse_runtime_projection']='fnv1a32:f07263eb',
-    ['008_call_horse_state_index']='fnv1a32:cc1af751',
-    ['009_horse_care_foundation']='fnv1a32:185c1b14',
-    ['010_active_care_targets']='fnv1a32:00e0cc8f',
-    ['011_care_projection_dispatches']='fnv1a32:d793ddb4'
-}
+local health={state='starting',schemaVersion=1,features={call=false,whistle=false,care=false,commerce=false,menus=false}}
 local function start()
     for _,resource in ipairs({'feather-core','feather-assets'}) do
         local ready=F.Call(resource,'AwaitReady',15000); if not ready.ok then return ready end
@@ -32,15 +19,8 @@ local function start()
         end
     end
     if not DB.awaitReady(15000) then return F.Error('database_unavailable','Feather MySQL is not ready.') end
-    local rows=DB.query('SELECT id,checksum,state FROM fs_schema_migrations')
-    if type(rows)~='table' or #rows~=11 then return F.Error('schema_incompatible','Existing Feather Stables schema 11 is required; no migration was attempted.') end
-    local seen={}
-    for _,row in ipairs(rows) do
-        if seen[row.id] or checksums[row.id]~=row.checksum or row.state~='applied' then
-            return F.Error('schema_incompatible','Migration evidence disagrees: '..tostring(row.id)..'; database left unchanged.')
-        end
-        seen[row.id]=true
-    end
+    local installed=Stables.Database.Start(); if not installed.ok then return installed end
+    health.database=installed.value
     if Stables.Feeding and Stables.Feeding.Enabled() then
         local probe=Stables.Feeding.Probe();if not probe.ok then return probe end
     end
@@ -62,13 +42,13 @@ local function start()
     return installed
 end
 exports('GetHealth',function()
-    return F.Ok({state=health.state,code=health.code,schemaVersion=health.schemaVersion,
+    return F.Ok({state=health.state,code=health.code,schemaVersion=health.schemaVersion,database=health.database,
         features={call=health.features.call,whistle=health.features.whistle,care=health.features.care,commerce=health.features.commerce,menus=health.features.menus,tack=health.features.tack}})
 end)
 RegisterCommand('BccStablesStatus',function(source)
     if source~=0 then return end
     print('[bcc-stables] '..json.encode({state=health.state,code=health.code,
-        schemaVersion=health.schemaVersion,features=health.features,calls=Stables.HorseController.Status(),purchases=Stables.Checkout and Stables.Checkout.Status() or nil,
+        schemaVersion=health.schemaVersion,database=health.database,features=health.features,calls=Stables.HorseController.Status(),purchases=Stables.Checkout and Stables.Checkout.Status() or nil,
         tack=Stables.Tack and Stables.Tack.Status() or nil,horseSales=Stables.HorseResale and Stables.HorseResale.Status() or nil,
         horseTrades=Stables.HorseTrade and Stables.HorseTrade.Status() or nil,bonding=Stables.Bonding and Stables.Bonding.Status() or nil,
         worldCare={enabled=Config.worldCare and Config.worldCare.enabled==true},

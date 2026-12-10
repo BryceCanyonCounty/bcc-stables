@@ -15,12 +15,8 @@ class FeedingTest(unittest.TestCase):
             DROP TABLE fs_care_operations;
             CREATE TABLE fs_care_operations(operation_id TEXT PRIMARY KEY,horse_id TEXT,character_id TEXT,
               fingerprint TEXT,record_json TEXT,state TEXT CHECK(state IN ('prepared','applied','cancelled','consumed_effect_pending')),
-              revision INTEGER CHECK(revision<=2),created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-            CREATE TABLE fs_care_slots(horse_id TEXT PRIMARY KEY,operation_id TEXT UNIQUE REFERENCES fs_care_operations(operation_id));
-            CREATE TABLE fs_care_effects(operation_id TEXT PRIMARY KEY,horse_id TEXT,condition_revision INTEGER,UNIQUE(horse_id,condition_revision));
+              condition_revision INTEGER,revision INTEGER CHECK(revision<=2),created_at TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(horse_id,condition_revision));
             CREATE TABLE fs_call_leases(generation_id TEXT PRIMARY KEY,state TEXT);
-            CREATE TABLE fs_care_targets(operation_id TEXT PRIMARY KEY,generation_id TEXT,observer_id TEXT,network_id INTEGER,
-              source_id INTEGER,session_id TEXT,interrupted INTEGER DEFAULT 0,revision INTEGER DEFAULT 0,interrupt_reason TEXT);
         ''')
         self.f.db.execute("UPDATE fs_horses SET availability='active'")
         self.f.db.execute('UPDATE fs_horse_condition SET health_core=70,stamina_core=60')
@@ -120,7 +116,7 @@ class FeedingTest(unittest.TestCase):
         self.assertEqual(self.saved(),(90,80,1));self.assertEqual(self.lua.globals().itemsLeft,1)
         self.assertTrue(self.p.Settle(self.operation(),True)['ok'])
         self.assertEqual(self.lua.globals().consumptions,1)
-        self.assertEqual(self.f.count('fs_care_effects'),1);self.assertEqual(self.f.count('fs_care_slots'),0)
+        self.assertEqual(self.f.db.execute('SELECT COUNT(condition_revision) FROM fs_care_operations').fetchone()[0],1)
         event=self.lua.globals().events[2];self.assertEqual(event['target'],2)
         self.assertEqual(event['p']['condition']['healthCore'],90)
         restored=self.lua.globals().Stables.OwnedRepository.ReadSelected(self.lua.globals().session)
@@ -150,7 +146,7 @@ class FeedingTest(unittest.TestCase):
     def test_database_rollback_after_consumption_is_recovered_once(self):
         original=self.f.execute
         def fail(sql,*args):
-            if 'INSERT INTO fs_care_effects' in sql:raise RuntimeError('rollback')
+            if 'UPDATE fs_care_operations SET state' in sql:raise RuntimeError('rollback')
             return original(sql,*args)
         self.lua.globals().DB.exec=fail
         self.assertFalse(self.feed()['ok']);self.assertEqual(self.saved(),(70,60,0))
@@ -176,7 +172,7 @@ class FeedingTest(unittest.TestCase):
     def test_foreign_receipt_is_retained_without_benefit(self):
         self.lua.execute('wrongReceipt=true')
         self.assertFalse(self.feed()['ok']);self.p.Tick()
-        self.assertEqual(self.saved(),(70,60,0));self.assertEqual(self.f.count('fs_care_slots'),1)
+        self.assertEqual(self.saved(),(70,60,0));self.assertEqual(self.f.db.execute("SELECT COUNT(*) FROM fs_care_operations WHERE state='prepared'").fetchone()[0],1)
 
     def test_occupied_distant_dead_or_missing_horse_refuses_before_item_use(self):
         for flag in ('occupied','far','dead','missing'):

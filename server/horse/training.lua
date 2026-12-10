@@ -177,7 +177,7 @@ function T.Request(source,p)
             local used=tx.one([[SELECT COALESCE(SUM(earned_xp),0) AS xp FROM fs_training_sessions
                 WHERE horse_id=? AND training_day=? AND state IN ('payment_pending','paid','completed')]],q.horseId,q.day)
             if tonumber(used and used.xp or 0)>=q.dailyLimit then return bad('training_daily_limit') end
-            if tx.one("SELECT operation_id FROM fs_care_slots WHERE horse_id=? FOR UPDATE",q.horseId) then return bad('training_busy') end
+            if tx.one("SELECT operation_id FROM fs_care_operations WHERE horse_id=? AND state NOT IN ('applied','cancelled') LIMIT 1 FOR UPDATE",q.horseId) then return bad('training_busy') end
             if tx.exec([[INSERT INTO fs_training_sessions(operation_id,character_id,horse_id,state,training_day,record_json)
                 VALUES(?,?,?,'active',?,?)]],q.id,q.characterId,q.horseId,q.day,json.encode(q))~=1 then return bad() end
             return F.Ok(q)

@@ -50,77 +50,61 @@ local function careClear(tx, characterId)
         AND state NOT IN ('applied','cancelled') LIMIT 1 FOR UPDATE]], characterId) then
         return fail('horse_care_busy', 'Resolve pending horse care before calling another horse.')
     end
-    if tx.one([[SELECT dispatch.operation_id FROM fs_call_slots slot
-        INNER JOIN fs_care_targets target ON target.generation_id=slot.generation_id
-        INNER JOIN fs_care_dispatches dispatch ON dispatch.operation_id=target.operation_id
-        WHERE slot.character_id=? AND dispatch.state='claimed' LIMIT 1 FOR UPDATE]], characterId) then
-        return fail('care_projection_busy', 'A condition delivery is still unresolved.')
-    end
     return F.Ok(true)
 end
 
 local function load(tx, characterId, generationId)
     local rows = tx.batch({
         DB.stmt('SELECT * FROM fs_call_slots WHERE character_id=? FOR UPDATE', characterId),
-        DB.stmt('SELECT * FROM fs_call_leases WHERE generation_id=? AND character_id=? FOR UPDATE', generationId, characterId),
-        DB.stmt('SELECT * FROM fs_call_bindings WHERE generation_id=? FOR UPDATE', generationId),
-        DB.stmt('SELECT process_epoch FROM fs_call_process_epochs WHERE generation_id=?', generationId)
+        DB.stmt('SELECT * FROM fs_call_leases WHERE generation_id=? AND character_id=? FOR UPDATE', generationId, characterId)
     })
-    if type(rows) ~= 'table' or #rows ~= 4 then return nil, nil, changed() end
+    if type(rows) ~= 'table' or #rows ~= 2 then return nil, nil, changed() end
     for _, result in ipairs(rows) do
         if type(result) ~= 'table' or #result > 1 then return nil, nil, changed() end
     end
-    local slot, v, b, epoch = rows[1][1], rows[2][1], rows[3][1], rows[4][1]
-    if not v then return nil, nil, fail('call_not_found', 'Call generation was not found.') end
-    if v.character_id ~= characterId or v.generation_id ~= generationId or not F.IsUuid(v.horse_id)
+    local slot,v=rows[1][1],rows[2][1]
+    if not v then return nil,nil,fail('call_not_found','Call generation was not found.') end
+    local revision,source,network=tonumber(v.revision),tonumber(v.source_id),tonumber(v.network_id)
+    if v.character_id~=characterId or v.generation_id~=generationId or not F.IsUuid(v.horse_id)
         or not F.IsUuid(v.operation_id) or not F.IsUuid(v.asset_id) or not F.IsUuid(v.session_id)
-        or not F.IsRevision(tonumber(v.selection_revision)) or not F.IsRevision(tonumber(v.revision))
-        or not tonumber(v.source_id) or tonumber(v.source_id) < 1 or tonumber(v.source_id) % 1 ~= 0
-        or type(v.model_key) ~= 'string' or not v.model_key:match('^a_c_horse_[a-z0-9_]+$') then
-        return nil, nil, changed()
-    end
-    if not epoch or not F.IsUuid(epoch.process_epoch) then return nil, nil, changed() end
-    if v.state ~= 'released' and (not slot or slot.generation_id ~= generationId or slot.horse_id ~= v.horse_id) then
-        return nil, nil, changed()
-    end
-    local revision = tonumber(v.revision)
-    if (v.state == 'submitting' and revision == 1 or v.state == 'reconciliation_required' and revision == 2)
-        and b == nil then return v, nil, nil, epoch.process_epoch end
-    if v.state == 'released' and revision == 5 then
-        local audit = tx.one('SELECT * FROM fs_call_recoveries WHERE generation_id=?',generationId)
-        if not audit or audit.original_epoch~=epoch.process_epoch or not F.IsUuid(audit.resolved_epoch)
-            or audit.resolved_epoch==audit.original_epoch then return nil,nil,changed() end
-        local prior=tonumber(audit.prior_revision)
-        if prior==2 and b==nil and audit.prior_reason==nil then return v,nil,nil,epoch.process_epoch end
-        if (prior==3 or prior==4) and b and b.state=='cleared' and tonumber(b.revision)==2 and b.reason==nil
-            and ({restart_lost_observation=true,identity_lost=true,submission_unknown=true,cleanup_unknown=true})[audit.prior_reason]
-            and b.generation_id==generationId and F.IsUuid(b.observer_id)
-            and tonumber(b.initial_owner)==tonumber(v.source_id) and tonumber(b.routing_bucket)==0
-            and tonumber(b.network_id) and tonumber(b.network_id)>0 and tonumber(b.network_id)<=2147483647
-            and tonumber(b.network_id)%1==0 then return v,b,nil,epoch.process_epoch end
+        or not F.IsUuid(v.process_epoch) or not F.IsRevision(tonumber(v.selection_revision))
+        or not F.IsRevision(revision) or not F.IsRevision(source) or source<1
+        or type(v.model_key)~='string' or not v.model_key:match('^a_c_horse_[a-z0-9_]+$') then
         return nil,nil,changed()
     end
-    local expected = {active={2,'bound',0}, cleanup_pending={3,'cleanup_pending',1}, released={4,'cleared',2}}
-    local state = expected[v.state]
-    local recon = v.state == 'reconciliation_required' and b and b.state == 'reconciliation_required'
-        and (tonumber(b.revision) == 1 or tonumber(b.revision) == 2)
-        and revision == tonumber(b.revision)+2
-        and ({restart_lost_observation=true,identity_lost=true,submission_unknown=true,cleanup_unknown=true})[b.reason]
-    if (not recon and (not state or revision ~= state[1])) or not b or b.generation_id ~= generationId
-        or not F.IsUuid(b.observer_id) or tonumber(b.initial_owner) ~= tonumber(v.source_id)
-        or tonumber(b.routing_bucket) ~= 0 or not tonumber(b.network_id) or tonumber(b.network_id) < 1
-        or tonumber(b.network_id) > 2147483647 or tonumber(b.network_id) % 1 ~= 0
-        or (not recon and (b.state ~= state[2] or tonumber(b.revision) ~= state[3] or b.reason ~= nil)) then
-        return nil, nil, changed()
+    if v.state~='released' and (not slot or slot.generation_id~=generationId or slot.horse_id~=v.horse_id) then
+        return nil,nil,changed()
     end
-    return v, b, nil, epoch.process_epoch
+    local bound=v.observer_id~=nil
+    if bound and (not F.IsUuid(v.observer_id) or not F.IsRevision(network) or network<1 or network>2147483647)
+        or not bound and v.network_id~=nil then return nil,nil,changed() end
+    local reasons={restart_lost_observation=true,identity_lost=true,submission_unknown=true,cleanup_unknown=true}
+    if v.state=='reconciliation_required' then
+        if not reasons[v.reason] or (bound and revision~=3 and revision~=4) or (not bound and revision~=2) then
+            return nil,nil,changed()
+        end
+    elseif v.state=='released' and revision==5 then
+        local prior=tonumber(v.recovery_prior_revision)
+        if not F.IsUuid(v.recovered_epoch) or v.recovered_epoch==v.process_epoch or v.reason~=nil
+            or (not bound and (prior~=2 or v.recovery_prior_reason~=nil))
+            or (bound and ((prior~=3 and prior~=4) or not reasons[v.recovery_prior_reason])) then
+            return nil,nil,changed()
+        end
+    else
+        local expected={submitting=1,active=2,cleanup_pending=3,released=4}
+        if expected[v.state]~=revision or bound~=(v.state~='submitting') or v.reason~=nil then return nil,nil,changed() end
+    end
+    if not (v.state=='released' and revision==5)
+        and (v.recovered_epoch~=nil or v.recovery_prior_revision~=nil or v.recovery_prior_reason~=nil) then return nil,nil,changed() end
+    local binding=bound and {generation_id=generationId,observer_id=v.observer_id,network_id=network,reason=v.reason} or nil
+    return v,binding,nil,v.process_epoch
 end
 
 local function view(v)
     return F.Ok({ generationId=v.generation_id, horseId=v.horse_id, state=v.state, revision=tonumber(v.revision) })
 end
 
-local function project(tx, v, target, reason)
+local function project(tx, v, target)
     local horse = tx.one('SELECT * FROM fs_horses WHERE horse_id=? AND owner_character_id=? FOR UPDATE', v.horse_id, v.character_id)
     local from = target == 'active' and 'stored' or 'active'
     local revision = horse and tonumber(horse.revision)
@@ -129,13 +113,9 @@ local function project(tx, v, target, reason)
         or (target == 'active' and horse.biological_state ~= 'alive'
             and not (horse.biological_state=='downed' and Stables.Injuries and Stables.Injuries.Enabled()))
         or not F.IsRevision(revision) or revision == 9007199254740991 then return changed() end
-    writeBatch(tx, {DB.stmt([[INSERT INTO fs_horse_runtime_events
-        (event_id,horse_id,generation_id,from_availability,to_availability,prior_revision,revision,reason)
-        VALUES (?,?,?,?,?,?,?,?)]], 'stables.runtime:'..v.generation_id..':'..target, v.horse_id,
-        v.generation_id, from, target, revision, revision+1, reason or (target=='active' and 'bound' or 'observed_cleanup')),
-        DB.stmt([[UPDATE fs_horses SET availability=?,revision=revision+1
-        WHERE horse_id=? AND owner_character_id=? AND availability=? AND revision=?]], target,
-        v.horse_id, v.character_id, from, revision)})
+    requireWrite(tx.exec([[UPDATE fs_horses SET availability=?,revision=revision+1
+        WHERE horse_id=? AND owner_character_id=? AND availability=? AND revision=?]],target,
+        v.horse_id,v.character_id,from,revision))
     return F.Ok(true)
 end
 
@@ -173,11 +153,10 @@ function R.Reserve(session, horse, generationId, processEpoch)
             or saved.registration_horse ~= horse.horseId or saved.operation_state ~= 'fulfilled'
             or not F.IsUuid(saved.operation_character) or saved.operation_horse ~= horse.horseId then return changed() end
         writeBatch(tx, {DB.stmt([[INSERT INTO fs_call_leases
-            (generation_id,character_id,horse_id,operation_id,asset_id,model_key,session_id,source_id,selection_revision,state,revision)
-            VALUES (?,?,?,?,?,?,?,?,?,'submitting',1)]], generationId, session.characterId, horse.horseId,
-            horse.operationId, horse.assetId, horse.modelKey, session.sessionId, session.source, horse.selectionRevision),
-            DB.stmt('INSERT INTO fs_call_slots (character_id,horse_id,generation_id) VALUES (?,?,?)', session.characterId, horse.horseId, generationId),
-            DB.stmt('INSERT INTO fs_call_process_epochs (generation_id,process_epoch) VALUES (?,?)', generationId, processEpoch)})
+            (generation_id,character_id,horse_id,operation_id,asset_id,model_key,session_id,source_id,selection_revision,process_epoch,state,revision)
+            VALUES (?,?,?,?,?,?,?,?,?,?,'submitting',1)]], generationId, session.characterId, horse.horseId,
+            horse.operationId, horse.assetId, horse.modelKey, session.sessionId, session.source, horse.selectionRevision, processEpoch),
+            DB.stmt('INSERT INTO fs_call_slots (character_id,horse_id,generation_id) VALUES (?,?,?)', session.characterId, horse.horseId, generationId)})
         return F.Ok({generationId=generationId, horseId=horse.horseId, state='submitting', revision=1})
     end, session)
 end
@@ -204,10 +183,8 @@ function R.Bind(session, generationId, observation, cleanupOnly, initializeStats
             local saved=Stables.Bonding.EnsureStats(tx,v.horse_id,v.model_key)
             if not saved.ok then return saved end;bonding=saved.value
         end
-        writeBatch(tx, {DB.stmt([[INSERT INTO fs_call_bindings
-            (generation_id,observer_id,network_id,initial_owner,routing_bucket) VALUES (?,?,?,?,0)]],
-            generationId, observation.observerId, observation.netId, session.source),
-            DB.stmt("UPDATE fs_call_leases SET state='active',revision=2 WHERE generation_id=? AND state='submitting' AND revision=1", generationId)})
+        requireWrite(tx.exec([[UPDATE fs_call_leases SET observer_id=?,network_id=?,state='active',revision=2
+            WHERE generation_id=? AND state='submitting' AND revision=1]],observation.observerId,observation.netId,generationId))
         v.state, v.revision = 'active', 2
         local result=view(v);result.value.bonding=bonding;return result
     end, not cleanupOnly and session or nil)
@@ -228,13 +205,8 @@ function R.Reconcile(characterId, generationId, reason)
         local v, b, err = load(tx, characterId, generationId); if err then return err end
         if v.state == 'reconciliation_required' then return view(v) end
         if v.state ~= 'submitting' and v.state ~= 'active' and v.state ~= 'cleanup_pending' then return changed() end
-        tx.exec([[UPDATE fs_care_targets SET interrupted=1,interrupt_reason='reconciliation',revision=1
-            WHERE generation_id=? AND interrupted=0 AND revision=0 AND operation_id IN
-            (SELECT operation_id FROM fs_care_operations WHERE character_id=? AND state NOT IN ('applied','cancelled'))]], generationId, characterId)
-        if b then requireWrite(tx.exec([[UPDATE fs_call_bindings SET state='reconciliation_required',revision=revision+1,reason=?
-            WHERE generation_id=? AND state=? AND revision=?]], reason, generationId, b.state, tonumber(b.revision))) end
-        requireWrite(tx.exec([[UPDATE fs_call_leases SET state='reconciliation_required',revision=revision+1
-            WHERE generation_id=? AND state=? AND revision=?]], generationId, v.state, tonumber(v.revision)))
+        requireWrite(tx.exec([[UPDATE fs_call_leases SET state='reconciliation_required',revision=revision+1,reason=?
+            WHERE generation_id=? AND state=? AND revision=?]], reason, generationId, v.state, tonumber(v.revision)))
         v.state, v.revision = 'reconciliation_required', tonumber(v.revision)+1
         return view(v)
     end)
@@ -251,15 +223,13 @@ function R.RecoverProcessEnded(characterId, generationId, currentEpoch)
         if GetConvar('bcc_stables_process_epoch_v1','') ~= currentEpoch then return fail('process_identity_lost', 'Current process changed.') end
         if originalEpoch == currentEpoch then return fail('process_still_current', 'Original server process is still current; call retained.') end
         if b then
-            local projected = project(tx, v, 'stored', 'process_ended'); if not projected.ok then return projected end
-            requireWrite(tx.exec([[UPDATE fs_call_bindings SET state='cleared',revision=2,reason=NULL
-                WHERE generation_id=? AND state='reconciliation_required' AND revision=?]], generationId, tonumber(b.revision)))
+            local projected = project(tx, v, 'stored'); if not projected.ok then return projected end
         end
         writeBatch(tx, {
-            DB.stmt([[INSERT INTO fs_call_recoveries (generation_id,original_epoch,resolved_epoch,prior_revision,prior_reason)
-                VALUES (?,?,?,?,?)]], generationId, originalEpoch, currentEpoch, tonumber(v.revision), b and b.reason),
-            DB.stmt([[UPDATE fs_call_leases SET state='released',revision=5 WHERE generation_id=?
-                AND state='reconciliation_required' AND revision=?]], generationId, tonumber(v.revision)),
+            DB.stmt([[UPDATE fs_call_leases SET state='released',revision=5,reason=NULL,
+                recovered_epoch=?,recovery_prior_revision=?,recovery_prior_reason=? WHERE generation_id=?
+                AND state='reconciliation_required' AND revision=?]], currentEpoch,tonumber(v.revision),b and b.reason,
+                generationId,tonumber(v.revision)),
             DB.stmt('DELETE FROM fs_call_slots WHERE character_id=? AND generation_id=?', characterId, generationId)
         })
         if GetConvar('bcc_stables_process_epoch_v1','') ~= currentEpoch then error('Process changed during recovery.', 0) end
@@ -274,13 +244,6 @@ function R.BeginCleanup(characterId, generationId)
         local v, _, err = load(tx, characterId, generationId); if err then return err end
         if v.state == 'cleanup_pending' or v.state == 'released' then return view(v) end
         if v.state ~= 'active' then return changed() end
-        -- Preserve pending care operations/receipts; prevent their native result
-        -- from being delivered to a horse whose cleanup has begun.
-        tx.exec([[UPDATE fs_care_targets SET interrupted=1,interrupt_reason='cleanup',revision=1
-            WHERE generation_id=? AND interrupted=0 AND revision=0 AND operation_id IN
-            (SELECT operation_id FROM fs_care_operations WHERE character_id=? AND state NOT IN ('applied','cancelled'))]],
-            generationId, characterId)
-        requireWrite(tx.exec("UPDATE fs_call_bindings SET state='cleanup_pending',revision=1 WHERE generation_id=? AND state='bound' AND revision=0", generationId))
         requireWrite(tx.exec("UPDATE fs_call_leases SET state='cleanup_pending',revision=3 WHERE generation_id=? AND state='active' AND revision=2", generationId))
         v.state, v.revision = 'cleanup_pending', 3
         return view(v)
@@ -299,7 +262,6 @@ function R.FinishCleanup(characterId, generationId, observation)
         if v.state ~= 'cleanup_pending' then return fail('cleanup_not_pending', 'Store intent must be saved first.') end
         local projected = project(tx, v, 'stored'); if not projected.ok then return projected end
         writeBatch(tx, {
-            DB.stmt("UPDATE fs_call_bindings SET state='cleared',revision=2 WHERE generation_id=? AND state='cleanup_pending' AND revision=1", generationId),
             DB.stmt("UPDATE fs_call_leases SET state='released',revision=4 WHERE generation_id=? AND state='cleanup_pending' AND revision=3", generationId),
             DB.stmt('DELETE FROM fs_call_slots WHERE character_id=? AND generation_id=?', characterId, generationId)})
         v.state, v.revision = 'released', 4

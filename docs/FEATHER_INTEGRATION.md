@@ -3324,3 +3324,74 @@ progression, store cancellation, daily-cap refusal and unfinished-course resourc
 restart now have live confirmation. Payment lost-ack recovery and simulator
 migration remain offline-tested with separate live gates if needed. No code or
 deployment changes for this acceptance record.
+
+
+### Automatic alpha database installation (2026-12-09)
+
+This supersedes all earlier manual SQL/migration deployment instructions.
+server/database.lua is the single current source for 25 Stables-owned tables and
+20 Inventory definitions. It runs after provider readiness, before feature startup.
+The alpha targets clean installs: no schema-11 adoption/checksums, migration ledger,
+legacy VORP conversion or manual SQL import. The old database/*.sql files are
+removed. Repeated startup uses CREATE TABLE IF NOT EXISTS and preserves records.
+No DROP, ALTER or player-state reset runs. Schema version is now 1 for this layout.
+
+Inventory's generic EnsureItemDefinitions API owns catalog writes. The Stables
+exact-name allowlist is Config.TrustedItemDefinitionCallers['bcc-stables']; other
+resources can reuse the API with separate allowlists. Existing catalog settings
+are preserved, incompatibilities refuse installation, and no owned items are
+created. Twenty Stables definitions use three SQL statements inside one Inventory
+transaction (one category, batched insert, locked read), plus transaction overhead.
+Failure keeps Stables gameplay disabled; interrupted create/seed operations can
+be retried on the next startup. Feature enablement/consumption/commerce scopes are
+still configured separately; installation does not grant gameplay permission.
+
+Offline checks cover repeat install, interrupted DDL, provider/item failure,
+final columns/index, no core-table SQL from Stables, provider caller scope,
+validation, batch rollback, preserved custom definitions and bounded query count.
+Fresh MariaDB execution and restart live acceptance remain pending.
+
+2026-12-09 validation: full Stables suite 511/511, Inventory generic catalog API
+9/9 transaction tests, and existing Inventory Lua regression suite/104-file
+syntax checks passed. Final boot readiness checks also passed. Live MariaDB
+clean-install/repeated-start acceptance is pending. No version bumps or commits.
+
+### Persistence consolidation (2026-12-09)
+
+Supersedes the initial 25-table installer proposal above: current clean-install
+schema has 15 tables. Simulator binding, process epoch and recovery evidence now
+live directly on fs_call_leases. fs_call_slots remains the unique active horse /
+character constraint. Call reads use two rows rather than four; the complete
+reserve/bind/cleanup/release path now performs eight writes instead of fourteen.
+Call identity/epoch checks, revision CAS, disappearance proof, same-process
+recovery refusal and durable terminal replay behavior remain enforced.
+
+fs_care_operations now holds the applied condition revision as part of the same
+terminal update as the receipt. A generated pending_horse_id unique index fences
+parallel unfinished care; UNIQUE(horse_id,condition_revision) fences duplicate
+benefits. Inventory remains the item-use authority. Pending care still blocks
+new calls/trades; already-consumed benefits recover once even after cleanup.
+The care reservation uses one write instead of three; settlement uses two writes
+(condition and terminal receipt), excluding optional injury/XP mutations.
+
+Removed ten tables: fs_call_bindings, fs_call_process_epochs, fs_call_recoveries,
+fs_horse_runtime_events, fs_horse_history, fs_outbox, fs_care_slots, fs_care_effects,
+fs_care_targets and fs_care_dispatches. The history/outbox/runtime event records
+had no active reader/dispatcher; care native delivery already uses exact live
+identity and absolute saved values rather than the obsolete dispatch tables.
+Separate purchase/registration, tack settlement, horse settlement and training
+receipts remain because they have different financial/provider recovery flows.
+No compatibility views, migration/adoption code or table drops are introduced.
+
+Verification includes actual schema/index creation under SQLite syntax
+translation, generated pending-care uniqueness and applied-revision uniqueness,
+purchase + call/release replay on that schema, rollback/lost acknowledgements,
+restart recovery, native migration and care/injury/training regressions. This
+validates SQL composition and invariants, not MariaDB locking/native execution.
+Live fresh-install, repeat-start and baseline gameplay acceptance remain pending.
+
+2026-12-09 final persistence validation: 516 Stables tests passed. Full-schema
+purchase/call/cleanup replay, generated care uniqueness, write-count regression,
+and existing lost-ack/restart/condition/XP tests pass. Consolidated schema is
+15 tables; live MariaDB clean-install and native acceptance remain pending.
+No additional Inventory implementation change in this consolidation.

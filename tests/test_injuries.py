@@ -116,7 +116,7 @@ class InjuryTest(unittest.TestCase):
     def test_benefit_rollback_cannot_partially_revive(self):
         self.down();original=self.f.f.execute
         def fail(sql,*args):
-            if 'INSERT INTO fs_care_effects' in sql:raise RuntimeError('rollback')
+            if 'UPDATE fs_care_operations SET state' in sql:raise RuntimeError('rollback')
             return original(sql,*args)
         self.lua.globals().DB.exec=fail
         self.assertFalse(self.revive()['ok']);self.assertEqual(self.state()[0],'downed')

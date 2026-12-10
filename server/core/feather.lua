@@ -26,6 +26,10 @@ function F.Call(resource, method, ...)
         return provider[method](provider, table.unpack(args, 1, args.n))
     end)
     if not called then return F.Error('dependency_error', resource .. ':' .. method .. ' failed.') end
+    if type(result)=='table' and result.ok==false and type(result.error)=='table'
+        and type(result.error.code)=='string' and type(result.error.message)=='string' then
+        result.code,result.message=result.error.code,result.error.message
+    end
     if type(result) ~= 'table' or (result.ok ~= true and
         not (result.ok == false and type(result.code) == 'string' and type(result.message) == 'string')) then
         return F.Error('invalid_contract', resource .. ':' .. method .. ' returned an invalid result.')

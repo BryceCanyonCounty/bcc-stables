@@ -1,13 +1,34 @@
 # bcc-stables
 
-Saved bonding XP is implemented behind `Config.bonding.enabled` (default false),
-with `database/feather_bonding.sql`. Riding/leading and successful Inventory care
+## Automatic Feather database setup
+
+`server/database.lua` is the single schema and item-definition source. Startup
+waits for Core, MySQL and Inventory, creates all 15 Stables tables and installs
+20 item definitions through Inventory `EnsureItemDefinitions`. No SQL import is
+required. This alpha targets clean installs; legacy VORP/schema-11 conversion is
+not supported. Repeated startup preserves records and existing item definitions.
+Feature configuration and provider permissions are still required.
+
+Calls keep simulator, process and recovery evidence on one call row; the active
+slot table enforces unique horse/character reservations. Care operations retain
+their item receipt and applied condition revision, with a unique generated
+pending-horse key. Unused purchase outbox/history and runtime-event tables are
+removed. Financial purchase/sale/trade receipts remain separate for recovery.
+
+Inventory must include its generic item-definition API and the
+`Config.TrustedItemDefinitionCallers['bcc-stables']` exact-name allowlist. A failed
+installation leaves gameplay disabled. `BccStablesStatus` reports schemaVersion 1
+and database totals (`tables=15`, `itemDefinitions=20`) after a successful install.
+
+
+Saved bonding XP is implemented behind `Config.bonding.enabled` (enabled by default),
+with automatic database setup. Riding/leading and successful Inventory care
 award saved XP; native bonding restores on recall and follows the horse through
 trades. Baseline riding/leading/care, cooldown, cancellation and restart restoration
 have passed live testing. Migrated-simulator XP and higher bonding unlocks remain pending.
 
 Permanent stat rewards are implemented behind `Config.bonding.statRewardsEnabled`
-(default false). Install `database/feather_progression.sql` on existing databases.
+(enabled by default). The database installer includes progression storage.
 Every 1,000 XP awards one rank in health/stamina/handling/acceleration/speed order,
 skipping capped stats. Each stat earns at most +2, never above native rank 9.
 Starting stats, XP interval and bonus cap are pinned per horse on initialization;
@@ -21,7 +42,7 @@ remain pending live checks. Trough/hay-prop care and specialist training remain 
 XP and training-level messages now use optional `feather-notify` presentation as
 well as F8, honoring the existing message toggles. Natural-water drinking,
 resting, sleeping and wallowing are implemented behind `Config.worldCare.enabled`
-(default false); existing databases also need `database/feather_world_care.sql`.
+(enabled by default); database setup is automatic.
 Target an idle, dismounted, unled horse to use its Drink/Rest/Sleep/Wallow prompts.
 Whistling ends care before the normal approach/follow request; attempting to mount
 waits for a confirmed stand-up exit, then mounts. No separate Stand/Wake key is used.
@@ -32,15 +53,14 @@ Rest/sleep grant no XP. Actual animations and eligibility are observed by the
 current network simulator; rewards are server-timed and condition/XP commit
 together. Migration cancels the action safely. Live acceptance is pending.
 
-Player horse trades are implemented behind `Config.sales.tradingEnabled` (default
-false), with `database/feather_horse_trades.sql` and scoped provider configuration.
+Player horse trades are implemented behind `Config.sales.tradingEnabled` (enabled by default), with automatic database setup and scoped provider configuration.
 Stats & Details -> Trade Horse supports free/paid offers and one optional checkbox
 for all equipped tack plus bag contents. Contents are collapsed in the shared
 Trades tab. Original identities/provenance are retained; paid package and free horse-only
 handover have passed live testing.
 
-Stable horse buy-back is implemented behind `Config.sales.enabled` (default false).
-Install `database/feather_horse_sales.sql` before enabling it. The existing catalog
+Stable horse buy-back is implemented behind `Config.sales.enabled` (enabled by default).
+Database setup is automatic. The existing catalog
 resale multiplier is preserved; tack and saddlebag contents stay with the seller.
 Stable buy-back and its dedicated review page have passed live testing.
 
@@ -48,20 +68,20 @@ Stable buy-back and its dedicated review page have passed live testing.
 > existing selected horse, riding, native leading, whistle approach/follow and storing it,
 > plus Menu v2 roster, catalog browsing, selection, preview, details and renaming.
 > Public paid checkout is implemented behind `Config.commerce.purchasesEnabled`
-> (default false). One paid purchase/call/store path is live-confirmed; broader
+> (enabled by default). One paid purchase/call/store path is live-confirmed; broader
 > fault/concurrency acceptance remains pending. It uses the
-> existing Feather Stables schema 11; do not install the VORP SQL below.
-> Feeding is implemented behind `Config.feeding.enabled` (default false), using
+> automatic Feather database installer; legacy VORP SQL is not used.
+> Feeding is implemented behind `Config.feeding.enabled` (enabled by default), using
 > food item use in Inventory and its durable consumption receipts. Per-food core
 > benefits are configured in `Config.feeding.foods`; there is no custom Feed prompt.
 > Feeding, cancellation and saved-core store/recall have passed live testing.
 > Inventory brushing with receipt-backed durability is implemented behind
-> `Config.brushing.enabled` (default false); cancellation, mounted use and final-use
+> `Config.brushing.enabled` (enabled by default); cancellation, mounted use and final-use
 > wear reporting have passed live testing.
 > The Horse Tack tab browses saddles, saddlecloths, stirrups and saddle horns on the
 > selected horse preview. Character-owned purchases, moving/equipping pieces and
 > saved equipment restoration are implemented behind `Config.tack.enabled`
-> (default false); purchase, equip, moving between horses and recall passed live
+> (enabled by default); purchase, equip, moving between horses and recall passed live
 > testing for all four categories. Saddle assemblies now keep fitted horns/stirrups
 > together through movement and unequip; the assembly checks passed live testing.
 > Individual parts can be removed separately. Private stable tack storage is
@@ -71,22 +91,20 @@ Stable buy-back and its dedicated review page have passed live testing.
 > owning a horse; Horse Tack uses a labelled local display horse for previews and
 > keeps equip actions restricted to owned horses. No starter horse is granted.
 > This no-horse preview/access update is test-ready; live acceptance is pending.
-> Stable tack buy-back is implemented behind `Config.tack.resaleEnabled` (default
-> false); single-piece and saddle assembly sales passed controlled live testing.
+> Stable tack buy-back is implemented behind `Config.tack.resaleEnabled` (enabled by default); single-piece and saddle assembly sales passed controlled live testing.
 > Offers default to 50% of the original paid price,
 > reduced by condition, paid in each piece's original currency. Unequipped saddle
 > assemblies sell together; saddlecloths stay separate. Free/paid nearby-player tack trades are now implemented behind
-> `Config.tack.tradingEnabled` (default false); the paid saddle assembly path is
+> `Config.tack.tradingEnabled` (enabled by default); the paid saddle assembly path is
 > live-confirmed. Player offers allow three minutes to coordinate. Both
 > players review exact pieces and price through Tack Trades at the same stable.
-> Rerun the updated tack SQL and deploy the matching Inventory surrender receipt,
+> Deploy the matching Inventory surrender receipt,
 > Economy CheckIssue API/reason and Admin service-policy grant before enabling it.
-> Rerun the updated [feather_tack.sql](database/feather_tack.sql)
-> and retain Inventory's trusted unique-grant entry for `bcc-stables`. Paid purchases
+> Retain Inventory's trusted unique-grant entry for `bcc-stables`. Paid purchases
 > also require `Config.commerce.purchasesEnabled`. Assemblies require Inventory
 > scoped collection APIs and the `TrustedCharacterCollections` policy; deploy
 > the matching Inventory provider update.
-> Install missing Feather item definitions with [feather_items.sql](database/feather_items.sql).
+> Missing item definitions are installed automatically through Inventory.
 > See [integration status and testing](docs/FEATHER_INTEGRATION.md).
 
 Abilities, trading and training are being consolidated into this resource.
@@ -257,7 +275,7 @@ Config.training.showLevelUpMessage = true
 2. Download the latest release `bcc-stables.zip` at [/releases/latest](https://github.com/BryceCanyonCounty/bcc-stables/releases/latest).
 3. Add the `bcc-stables` folder to your resources folder.
 4. Add `ensure bcc-stables` to your `server.cfg`.
-5. Run the included database file `database/schema.sql`.
+5. Legacy VORP database installation is no longer supplied by this Feather resource.
 6. Add images from `assets/inventory` to: `...\vorp_inventory\html\img\items`.
 7. Restart the server.
 
@@ -285,12 +303,11 @@ Target-menu Flee uses the original run-away native, followed by server Store cle
 
 ### Feather injury/revival testing
 
-Recoverable injuries are implemented behind `Config.death.enabled` (default
-false). Enable persistent writhe, keep permanent death false, and set
+Recoverable injuries are implemented behind `Config.death.enabled` (enabled by default). Enable persistent writhe, keep permanent death false, and set
 `reviveHealth` / `reviveStamina` (default 25 each). Use the existing Inventory
 Horse Reviver beside a downed horse. Committed injury survives storing and
 restarting. Tack/cargo remain intact. No legacy death commands are loaded.
-Execute `database/feather_injuries.sql` to enable the existing item's Use flag
+The automatic installer creates the reviver definition with its Use flag enabled
 and grant Inventory purpose `stables.revive.v1` for `consumable_horse_reviver`.
 See docs/FEATHER_INTEGRATION.md, Recoverable horse injuries, for deployment and
 live acceptance steps. Implemented and offline-tested; live testing pending.
@@ -308,7 +325,7 @@ should activate the native Revive prompt rather than opening Inventory.
 No additional manifest, configuration or SQL changes beyond the injury build.
 ### NPC professional training (Feather)
 
-The integrated instructor courses are optional: install database/feather_training.sql,
+The integrated instructor courses are optional: database setup is automatic;
 merge the Config.training block from config/settings.lua, and enable training with
 saved bonding enabled. Existing surveyed grounds provide leading/riding courses
 through an outdoor instructor's L prompt and feather-menu-v2. Defaults are $35

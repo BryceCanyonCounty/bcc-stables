@@ -51,6 +51,7 @@ client_scripts {
 server_scripts {
     '@feather-mysql/lib/DB.lua',
     'server/core/feather.lua',
+    'server/database.lua',
     'server/horse/owned_repository.lua',
     'server/horse/call_repository.lua',
     'server/horse/controller.lua',
